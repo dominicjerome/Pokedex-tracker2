@@ -200,13 +200,20 @@ async function promoGaps(groups, sets, found = {}) {
     const byNum = new Map();
     const tagsOf = (p, number) => [...p.name.matchAll(/\(([^)]*)\)|\[([^\]]*)\]/g)].map((x) => (x[1] || x[2]).trim()).filter((t) => t !== number);
     const energy = /energ/i.test(set.name);
+    const listings = new Map(); // number -> its listings, to spot tags every listing shares
+    for (const p of products.results) {
+      const number = (p.extendedData || []).find((e) => e.name === 'Number')?.value;
+      if (number) listings.set(numKey(number), [...(listings.get(numKey(number)) || []), p]);
+    }
     for (const p of products.results) {
       const number = (p.extendedData || []).find((e) => e.name === 'Number')?.value;
       if (!number || /\//.test(number)) continue;
       const own = ownCards.get(numKey(number));
       if (own) {
-        // e.g. "Basic Fire Energy - 002 (30th Celebration)": a special version of a card we have
-        const tags = tagsOf(p, number);
+        // e.g. "Basic Fire Energy - 002 (30th Celebration)": a special version of a card we have.
+        // A tag on every listing of the number is the card itself (009–016 are all "30th Celebration").
+        const shared = (t) => listings.get(numKey(number)).every((q) => tagsOf(q, number).includes(t));
+        const tags = tagsOf(p, number).filter((t) => !shared(t));
         if (!TAGGED_VERSIONS.has(set.id) || !tags.length) continue;
         const stamps = tags.filter((t) => !FOILS.some(([re]) => re.test(t)) && !TYPE_TAGS.some(([re]) => re.test(t))).map(slug);
         const foil = tags.map((t) => FOILS.find(([re]) => re.test(t))?.[1]).find(Boolean);
@@ -218,7 +225,7 @@ async function promoGaps(groups, sets, found = {}) {
           const u = round2(sp.marketPrice ?? sp.midPrice);
           if (u != null) v.u = u;
           if (p.imageUrl) v.im = p.imageUrl;
-          if (!own.v.some((x) => x.k === v.k)) (found[own.id] ||= []).push(v);
+          if (!own.v.some((x) => x.k === v.k && x.src !== 'tcgp')) (found[own.id] ||= []).push(v); // last run's copies are replaced
         }
         continue;
       }
@@ -422,7 +429,8 @@ export async function addStamps({ log = console.log } = {}) {
         const tags = [...p.name.matchAll(/\(([^)]*)\)|\[([^\]]*)\]/g)].map((x) => (x[1] || x[2]).trim()).filter((t) => t && !/^\d+[a-z]?\/\d+$/i.test(t) && t !== number);
         // which set? a tag naming the set wins, else the printed total must match
         const hinted = tags.map((t) => setNames.get(norm(t)) || setNames.get(norm(t.replace(ERA, '')))).find(Boolean);
-        let cands = byNumName.get(`${numOf(n)}|${norm(base)}`) || byNumName.get(`${numOf(n)}|${norm(base.replace(/^basic\s+/i, ''))}`) || [];
+        // "Basic Grass Energy" may be named with or without "Basic" in different sets – look up both
+        let cands = [...new Set([...(byNumName.get(`${numOf(n)}|${norm(base)}`) || []), ...(byNumName.get(`${numOf(n)}|${norm(base.replace(/^basic\s+/i, ''))}`) || [])])];
         // basic energies: "MEE" marks Mega Evolution energies, unmarked ones are Scarlet & Violet's
         if (cands.some((x) => x.s.set.id === 'mee')) cands = cands.filter((x) => (x.s.set.id === 'mee') === /\bMEE\b/.test(p.name));
         if (!cands.length) cands = [...byNumName.entries()].filter(([k]) => k.startsWith(numOf(n) + '|') && (k.endsWith('|' + norm(base)) || k.split('|')[1].startsWith(norm(base)))).flatMap(([, v]) => v);
