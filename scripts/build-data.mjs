@@ -188,6 +188,23 @@ function variantsFor(card) {
   return out;
 }
 
+/**
+ * Stamps that are a set's own marking rather than a stamped variant: TCGdex labels (almost) every
+ * 30th Celebration card "30th-anniversary". Dropping it keeps keys "normal"/"holo", as they were
+ * when people started collecting the set. (Only listed sets – changing keys orphans saved cards.)
+ */
+const SET_STAMPS = { '30th': ['30th-anniversary'], '30th-c': ['30th-anniversary'] };
+function dropSetStamps(setId, cards) {
+  const drop = SET_STAMPS[setId];
+  if (!drop) return;
+  for (const v of cards.flatMap((c) => c.v)) {
+    if (!(v.s || []).some((x) => drop.includes(x))) continue;
+    v.s = v.s.filter((x) => !drop.includes(x));
+    if (!v.s.length) delete v.s;
+    v.k = v.k.replace(/#[^@]*/, v.s ? '#' + v.s.join('+') : '');
+  }
+}
+
 // ---- main ----------------------------------------------------------------
 async function buildSet(brief, seriesOrder) {
   const set = await get(`${API}/sets/${encodeURIComponent(brief.id)}`);
@@ -213,6 +230,7 @@ async function buildSet(brief, seriesOrder) {
     o.v = variantsFor(c);
     return o;
   });
+  dropSetStamps(PREFIX + brief.id, cards);
   // When a printing has no price in one market, fall back to the other one
   // (converted), so set totals don't silently count it as zero.
   const sum = (key) =>

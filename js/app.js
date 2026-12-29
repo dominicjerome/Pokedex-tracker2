@@ -291,7 +291,7 @@ const Sync = (() => {
         remote = await readRemote();
       }
       const merged = merge(remote);
-      const migrated = migrateJumbos();
+      const migrated = migrateJumbos() | (await healLoaded());
       const localChanged = merged.localChanged || migrated, remoteStale = merged.remoteStale || migrated;
       if (localChanged || remoteStale) saveCollection({ fromSync: true });
       if (remoteStale) {
@@ -417,6 +417,82 @@ async function getIndex(lang = 'en') {
   return idx;
 }
 /** load the indexes for every language that appears in the given set ids */
+// --------------------------------------------------------------------------
+// Self-healing keys: the card database sometimes re-labels a printing (a holo rare that was
+// listed as "normal", a stamp added to a whole set…). A saved card whose printing no longer
+// exists is moved to the closest printing of the same card, so progress isn't lost.
+// --------------------------------------------------------------------------
+function parseVk(vk) {
+  const [main, z = ''] = vk.split('@');
+  const [tf, st = ''] = main.split('#');
+  const [t, f = ''] = tf.split(':');
+  return { t, f, s: st ? st.split('+').sort().join('+') : '', z };
+}
+/** best surviving printing of `card` for an orphaned variant key, or null if there's no clear match */
+function healTarget(card, vk) {
+  const o = parseVk(vk);
+  const scored = card.v
+    .map((v) => {
+      const c = parseVk(v.k);
+      if (c.z !== o.z) return null;
+      // normal <-> holo is a re-label; a reverse holo is a different printing
+      const tScore = c.t === o.t ? 4 : c.t !== 'reverse' && o.t !== 'reverse' ? 2 : 0;
+      if (!tScore) return null;
+      const sScore = c.s === o.s ? 8 : !c.s ? 1 : 0; // a dropped stamp beats a different stamp
+      const fScore = c.f === o.f ? 2 : !c.f ? 1 : 0;
+      return { k: v.k, score: tScore + sScore + fScore + (v.dup ? 0 : 0.5) };
+    })
+    .filter(Boolean)
+    .sort((a, b) => b.score - a.score);
+  if (!scored.length || (scored[1] && scored[1].score === scored[0].score)) return null;
+  return scored[0].k;
+}
+/** move orphaned collection and binder keys of one loaded set; returns true if anything moved */
+function healSet(set) {
+  const byId = new Map(set.cards.map((c) => [c.id, c]));
+  const now = Date.now();
+  const fix = (k) => {
+    const bar = k.indexOf('|');
+    const card = byId.get(k.slice(0, bar));
+    const vk = k.slice(bar + 1);
+    if (!card || card.v.some((v) => v.k === vk)) return null;
+    const nk = healTarget(card, vk);
+    return nk ? `${card.id}|${nk}` : null;
+  };
+  let changed = false;
+  for (const k of Object.keys(collection)) {
+    if (setIdOfCard(k.slice(0, k.indexOf('|'))) !== set.id) continue;
+    const nk = fix(k);
+    if (!nk) continue;
+    const old = collection[k], cur = collection[nk];
+    // already re-entered by hand: keep the larger count, don't add them up
+    const g = [...(cur?.g || []), ...(old.g || []).filter((x) => !(cur?.g || []).some((y) => y.id === x.id))];
+    collection[nk] = { q: Math.max(cur?.q || 0, old.q || 0), t: Math.min(cur?.t || old.t || now, old.t || now), m: now };
+    if (g.length) collection[nk].g = g;
+    delete collection[k];
+    delete tombs[nk];
+    tombs[k] = now; // other synced devices drop the old key too
+    changed = true;
+  }
+  for (const b of Object.values(binders)) {
+    if (!b.cards) continue;
+    const cards = b.cards.map((k) => (setIdOfCard(k.slice(0, k.indexOf('|'))) === set.id && fix(k)) || k);
+    if (cards.join() !== b.cards.join()) ((b.cards = [...new Set(cards)]), (b.m = now), (changed = true));
+  }
+  return changed;
+}
+let healTimer = null;
+const healSoon = (set) => {
+  if (!healSet(set)) return;
+  clearTimeout(healTimer);
+  healTimer = setTimeout(() => saveCollection(), 300);
+};
+/** re-check every set already loaded (after a sync brings in old keys) */
+async function healLoaded() {
+  const sets = await Promise.allSettled([...setCache.values()]);
+  return sets.map((r) => r.status === 'fulfilled' && healSet(r.value)).some(Boolean);
+}
+
 async function getIndexesFor(ids) {
   await Promise.all([...new Set(['en', ...ids.map(langOf)])].map((l) => getIndex(l)));
   return ALLMETA;
@@ -435,6 +511,7 @@ function getSet(id) {
           c.idx = i;
           applyLive(c);
         });
+        healSoon(s);
         return s;
       });
     p.catch(() => setCache.delete(id));
