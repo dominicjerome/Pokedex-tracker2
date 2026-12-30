@@ -23,7 +23,7 @@ own and they light up in full colour; everything else stays dimmed.
   Prismatic Evolutions = 447, Evolving Skies = 369) and a **True master set** (adds stamps, Prize Pack, and tin, blister
   and box versions such as Cosmos and Galaxy holos and metal cards). Set pages, the Sets page, Card Explorer and
   portfolio all follow the switch.
-- **Promos** switch on set pages (Mega Evolution sets for now): adds the Black Star promos that came out with the set
+- **Promos** switch on set pages (Diamond & Pearl onwards): adds the Black Star promos that came out with the set
   (Elite Trainer Box, blister and Build & Battle promos, e.g. Kyogre MEP 117 in Delta Reign) after its cards. Standard
   master shows the regular promos; True master adds their Staff and Pokémon Center versions.
 

@@ -29,6 +29,9 @@ const PAGES = [
 // subsets, kits and other promo groups are never a promo's "home" set
 const NOT_HOME = /promo|energ|trainer kit|mcdonald|gallery|shiny vault|classic collection|jumbo|futsal|my first battle/i;
 
+// products that belong to the set they're named after
+const SET_PRODUCT = /blister|elite trainer box|build (&|and) battle|prerelease|booster|launch|league|sleeved|checklane|marketing kit|collector'?s? tin/i;
+const bare = (s) => norm(s).replace(/and/g, '');
 const norm = (s) => String(s).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/&/g, 'and').replace(/[^a-z0-9]/g, '');
 const numKey = (n) => String(n).trim().toUpperCase().replace(/^([A-Z]*)0+(?=\d)/, '$1');
 
@@ -71,7 +74,10 @@ function plain(s) {
 function entries(wiki) {
   const out = [];
   let at = 0;
-  while ((at = wiki.indexOf('{{Setlist/entry|', at)) !== -1) {
+  const re = /\{\{Setlist\/(nm)?entry\|/g;
+  let m;
+  while ((m = re.exec(wiki))) {
+    at = m.index;
     let depth = 0, end = at;
     for (; end < wiki.length; end++) {
       if (wiki.startsWith('{{', end)) ((depth++), end++);
@@ -82,9 +88,11 @@ function entries(wiki) {
       }
     }
     const args = splitArgs(wiki.slice(at + 2, end - 1));
-    at = end;
-    const named = args.find((a) => /^7=/.test(a));
-    const release = named ? named.slice(2) : args[7];
+    re.lastIndex = end;
+    // Setlist/entry|number|rarity|name|type|||release ; the older pages' Setlist/nmentry has no rarity column
+    const col = m[1] ? 6 : 7;
+    const named = args.find((a) => a.startsWith(col + '='));
+    const release = named ? named.slice(String(col).length + 1) : args[col];
     if (args[1] && release) out.push({ n: args[1].trim(), release: plain(release) });
   }
   return out;
@@ -116,9 +124,10 @@ async function main() {
     const promos = JSON.parse(await readFile(file, 'utf8')).cards;
     const byNum = new Map(promos.map((c) => [numKey(c.n), c]));
     // the era's sets, longest names first so "Phantasmal Flames" wins over a shorter name inside it
+    const eraName = index.find((s) => s.series === series)?.seriesName;
     const homes = index
       .filter((s) => s.series === series && s.id !== set && !NOT_HOME.test(s.name))
-      .map((s) => ({ id: s.id, name: s.name, key: norm(s.name) }))
+      .map((s) => ({ id: s.id, name: s.name, key: norm(s.name), era: bare(s.name) === bare(eraName || '') }))
       .sort((a, b) => b.key.length - a.key.length);
     let placed = 0, total = 0;
     const unplaced = [];
@@ -126,14 +135,16 @@ async function main() {
       const card = byNum.get(numKey(e.n));
       if (!card) continue;
       total++;
-      // the first product line names the card's own release; later lines are usually re-releases
-      let home = null;
-      for (const line of e.release.split('\n')) {
-        const t = norm(line);
+      // the first product line is the card's own release; later lines are re-releases (other products, languages)
+      const line = e.release.split('\n').find((l) => l.trim()) || '';
+      const t = norm(line);
+      const home = homes.find((h) => {
         // short names ("XY") must stand as a whole word, or "Galaxy" would match
-        home = homes.find((h) => (h.key.length >= 5 ? t.includes(h.key) : new RegExp(`(^|[^a-z0-9])${h.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}([^a-z0-9]|$)`, 'i').test(line)));
-        if (home) break;
-      }
+        const named = h.key.length >= 5 ? t.includes(h.key) : new RegExp(`(^|[^a-z0-9])${h.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}([^a-z0-9]|$)`, 'i').test(line);
+        if (!named) return false;
+        // a base set shares the era's name ("Sword & Shield Ultra-Premium Collection" is an era product, not the set's)
+        return h.era === false || SET_PRODUCT.test(line);
+      });
       if (!home) {
         unplaced.push(`${e.n} ${card.name}`);
         continue;
