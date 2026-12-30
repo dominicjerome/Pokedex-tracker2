@@ -1800,7 +1800,7 @@ async function pageSet(id) {
     let list = [];
     for (const card of set.cards) {
       const numHit = q && (card.n.toLowerCase() === q || card.n.replace(/^0+/, '') === q.replace(/^0+/, ''));
-      const hit = numHit ? { by: 'name' } : searchHit(card, q, card.from || '');
+      const hit = numHit ? { by: 'name' } : searchHit(card, q, card.from || '', set);
       if (!hit) continue;
       const also = hit.by === 'cameo' ? hit.names.join(', ') : null;
       if (base) {
@@ -1940,7 +1940,7 @@ async function pageCards() {
       if (prefs.master === 'standard' && !isStandard(e.v)) return false;
       if (e.v.dup && !qtyOf(e.card.id, e.v.k)) return false;
       if (q) {
-        const hit = searchHit(e.card, q, e.set.name);
+        const hit = searchHit(e.card, q, e.set.name, e.set);
         if (!hit) return false;
         e.also = hit.by === 'cameo' ? hit.names.join(', ') : null;
       } else e.also = null;
@@ -2030,11 +2030,23 @@ async function getCameos() {
   return CAMEOS;
 }
 const cameosOf = (card) => (CAMEOS && CAMEOS[card.id]) || [];
-/** does the card match the search? 'name' | 'cameo' | null (cameo hits return the matching names) */
-function searchHit(card, q, extra = '') {
+/** search form of a text: "Jolteon-EX", "Jolteon EX" and "jolteon ex" all read the same; é = e */
+const searchForm = (t) => String(t).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[-_.'’\s]+/g, ' ').trim();
+const stripZeros = (n) => String(n).toLowerCase().replace(/^([a-z]*)0+(?=\d)/, '$1');
+/** does the card match the search? 'name' | 'cameo' | null (cameo hits return the matching names).
+ *  "28/83" finds card 28 of an 83-card set. */
+function searchHit(card, q, extra = '', set = null) {
   if (!q) return { by: 'name' };
-  if (card.name.toLowerCase().includes(q) || (card.en && card.en.toLowerCase().includes(q)) || (extra && extra.toLowerCase().includes(q))) return { by: 'name' };
-  const hits = cameosOf(card).filter((n) => n.toLowerCase().includes(q));
+  const num = q.match(/^#?\s*([a-z]*\d+[a-z]*)\s*\/\s*([a-z]*\d+)$/i);
+  if (num) {
+    const total = String(set?.official || '');
+    // a lettered total ("RC28/RC32", "TG05/TG30") belongs to a subset, so only the number has to match
+    const totalOk = !total || /[a-z]/i.test(num[2]) || stripZeros(total) === stripZeros(num[2]);
+    return stripZeros(card.n) === stripZeros(num[1]) && totalOk ? { by: 'name' } : null;
+  }
+  const f = searchForm(q);
+  if (searchForm(card.name).includes(f) || (card.en && searchForm(card.en).includes(f)) || (extra && searchForm(extra).includes(f))) return { by: 'name' };
+  const hits = cameosOf(card).filter((n) => searchForm(n).includes(f));
   return hits.length ? { by: 'cameo', names: hits } : null;
 }
 
@@ -2602,7 +2614,7 @@ async function binderPicker(b) {
     if (q.length >= 2) {
       for (const s of sets)
         for (const card of s.cards) {
-          const hit = searchHit(card, q, s.name);
+          const hit = searchHit(card, q, s.name, s);
           if (!hit || (hit.by === 'cameo' && cam === 'no')) continue;
           // one per card: the printing already in the binder, else the regular (unlimited, unstamped) one
           const plain = card.v.find((v) => !v.s && !v.f && !v.z && (!v.sub || v.sub === 'unlimited')) || card.v[0];
