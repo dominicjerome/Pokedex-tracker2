@@ -182,6 +182,9 @@ const PROMO_GROUPS = {
 };
 // sets whose TCGplayer group also lists special versions of cards we already have (e.g. 30th Celebration energies)
 const TAGGED_VERSIONS = new Set(['mee']);
+// in the other promo sets only these TCGplayer tags are a version the card database may not list yet
+// ("Prerelease" / "<set> Stamped" are the set-logo stamp, which it has)
+const PROMO_STAMP_TAGS = [[/^staff$/i, 'staff'], [/^pok[eé]mon center( exclusive)?$/i, 'pokemon-center']];
 // sets TCGplayer has before the card database does; each is built from its TCGplayer group until TCGdex adds it
 const TCGP_SETS = [
   { id: '2026me', name: "McDonald's Collection 2026", group: "McDonald's Promos 2026", series: 'mc', seriesName: "McDonald's Collection", code: 'MCD26' },
@@ -214,7 +217,22 @@ async function promoGaps(groups, sets, found = {}) {
         // A tag on every listing of the number is the card itself (009–016 are all "30th Celebration").
         const shared = (t) => listings.get(numKey(number)).every((q) => tagsOf(q, number).includes(t));
         const tags = tagsOf(p, number).filter((t) => !shared(t));
-        if (!TAGGED_VERSIONS.has(set.id) || !tags.length) continue;
+        if (!tags.length) continue;
+        if (!TAGGED_VERSIONS.has(set.id)) {
+          // e.g. "Kyogre - 117 (Pokemon Center Exclusive)" before the card database adds the stamped print
+          const stamp = tags.length === 1 && PROMO_STAMP_TAGS.find(([re]) => re.test(tags[0]))?.[1];
+          if (!stamp || own.v.some((x) => x.src !== 'tcgp' && (x.s || []).includes(stamp))) continue;
+          const base = own.v.find((x) => x.src !== 'tcgp' && !x.dup && !x.z && x.t !== 'reverse') || own.v[0];
+          const s = [...(base.s || []), stamp];
+          const v = { k: `${base.t}${base.f ? ':' + base.f : ''}#${s.join('+')}`, t: base.t, s, src: 'tcgp' };
+          if (base.f) v.f = base.f;
+          const sp = (subsBy.get(p.productId) || [])[0];
+          const u = sp && round2(sp.marketPrice ?? sp.midPrice);
+          if (u != null) v.u = u;
+          if (p.imageUrl) v.im = p.imageUrl;
+          (found[own.id] ||= []).push(v);
+          continue;
+        }
         const stamps = tags.filter((t) => !FOILS.some(([re]) => re.test(t)) && !TYPE_TAGS.some(([re]) => re.test(t))).map(slug);
         const foil = tags.map((t) => FOILS.find(([re]) => re.test(t))?.[1]).find(Boolean);
         for (const sp of subsBy.get(p.productId) || [{ subTypeName: 'Normal' }]) {

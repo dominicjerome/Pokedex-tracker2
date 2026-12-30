@@ -1727,6 +1727,23 @@ async function pageSet(id) {
     return;
   }
   await getCameos();
+  // Black Star promos that came out with this set (Bulbapedia's promo lists, see scripts/promo-sets.mjs)
+  const promoIds = langOf(id) === 'en' ? (await getPromoMap())[set.id] || [] : [];
+  let promoCards = null; // [{ card, set }] once loaded
+  const loadPromos = async () => {
+    if (promoCards || !promoIds.length) return;
+    const bySet = {};
+    for (const pid of promoIds) (bySet[pid.slice(0, pid.indexOf('-'))] ||= new Set()).add(pid);
+    const out = [];
+    for (const [sid, want] of Object.entries(bySet)) {
+      const ps = await getSet(sid).catch(() => null);
+      if (ps) for (const c of ps.cards) if (want.has(c.id)) out.push({ card: c, set: ps });
+    }
+    promoCards = out;
+  };
+  if (prefs.promos && promoIds.length) await loadPromos();
+  // the set's own cards, then its promos when the Promos switch is on
+  const rows = () => [...set.cards.map((card) => ({ card, set })), ...(prefs.promos && promoCards ? promoCards : [])];
 
   app.innerHTML = `
     <a class="back" href="#/sets">← All sets</a>
@@ -1759,6 +1776,7 @@ async function pageSet(id) {
           <option value="grid">Grid</option><option value="2x2">Binder · 4-pocket</option><option value="3x3">Binder · 9-pocket</option>
         <option value="4x3">Binder · 12-pocket</option><option value="4x4">Binder · 16-pocket</option>
         </select>
+        ${promoIds.length ? `<button class="btn sm${prefs.promos ? ' on' : ''}" id="promobtn" aria-pressed="${!!prefs.promos}" title="Add the ${promoIds.length} Black Star promos that came out with this set (Elite Trainer Box, blister, Build & Battle promos…). Standard master shows the regular promos; True master adds their Staff and Pokémon Center stamps.">✦ Promos (${promoIds.length})</button>` : ''}
         <span class="tb-spacer"></span>
         <span class="count" id="count"></span>
         <button class="btn sm" id="selbtn" aria-pressed="false" title="Select several cards, then add or remove them together">☐ Select</button>
@@ -1769,7 +1787,7 @@ async function pageSet(id) {
   let shown = [];
   const stats = () => {
     let o = 0, cards = 0, vOwned = 0, vTotal = 0, slots = 0;
-    for (const c of set.cards) {
+    for (const { card: c } of rows()) {
       let any = false;
       for (const v of visibleV(c)) {
         slots++;
@@ -1801,15 +1819,15 @@ async function pageSet(id) {
     const q = $('#q').value.trim().toLowerCase();
     const base = prefs.mode === 'base';
     let list = [];
-    for (const card of set.cards) {
+    for (const { card, set: cs } of rows()) {
       const numHit = q && (card.n.toLowerCase() === q || card.n.replace(/^0+/, '') === q.replace(/^0+/, ''));
-      const hit = numHit ? { by: 'name' } : searchHit(card, q, card.from || '', set);
+      const hit = numHit ? { by: 'name' } : searchHit(card, q, card.from || '', cs);
       if (!hit) continue;
       const also = hit.by === 'cameo' ? hit.names.join(', ') : null;
       if (base) {
         const ownedV = card.v.find((v) => qtyOf(card.id, v.k));
-        list.push({ card, v: ownedV || realV(card)[0] || card.v[0], set, base: true, also, maxP: Math.max(0, ...realV(card).map(priceNum)) });
-      } else for (const v of visibleV(card)) list.push({ card, v, set, also });
+        list.push({ card, v: ownedV || realV(card)[0] || card.v[0], set: cs, base: true, also, maxP: Math.max(0, ...realV(card).map(priceNum)) });
+      } else for (const v of visibleV(card)) list.push({ card, v, set: cs, also });
     }
     const isOwned = (e) => (e.base ? e.card.v.some((v) => qtyOf(e.card.id, v.k)) : qtyOf(e.card.id, e.v.k) > 0);
     if (prefs.filter === 'owned') list = list.filter(isOwned);
@@ -1823,7 +1841,7 @@ async function pageSet(id) {
     const html = list.map((e) => {
       const k = keyOf(e.card.id, e.v.k);
       gridLookup.set(k, e);
-      e.tileOpts = { also: e.also, ...(e.base ? { anyOwned: isOwned(e) } : {}) };
+      e.tileOpts = { also: e.also, ...(e.set !== set ? { showSet: true } : {}), ...(e.base ? { anyOwned: isOwned(e) } : {}) };
       return tileHtml(e, e.tileOpts);
     });
     if (!list.length) $('#grid').innerHTML = '<div class="empty"><h3>Nothing here</h3><p>Try a different filter.</p></div>';
@@ -1860,6 +1878,16 @@ async function pageSet(id) {
   };
   markView();
   bindSeg('filter', 'filter');
+  const promoBtn = $('#promobtn');
+  if (promoBtn)
+    promoBtn.onclick = async () => {
+      prefs.promos = !prefs.promos;
+      savePrefs();
+      promoBtn.setAttribute('aria-pressed', String(!!prefs.promos));
+      promoBtn.classList.toggle('on', !!prefs.promos);
+      if (prefs.promos) await loadPromos();
+      draw();
+    };
 
   const sortSel = $('#sort');
   sortSel.value = prefs.sort;
@@ -2022,6 +2050,12 @@ async function pageCards() {
 // Cameos: other Pokémon that appear in a card's artwork (data/cameos.json)
 // --------------------------------------------------------------------------
 let CAMEOS = null;
+let promoMapLoad = null;
+const getPromoMap = () =>
+  (promoMapLoad ||= fetch('data/promo-sets.json', { cache: 'no-cache' })
+    .then((r) => (r.ok ? r.json() : {}))
+    .catch(() => ({})));
+
 async function getCameos() {
   if (!CAMEOS) {
     try {

@@ -23,6 +23,9 @@ own and they light up in full colour; everything else stays dimmed.
   Prismatic Evolutions = 447, Evolving Skies = 369) and a **True master set** (adds stamps, Prize Pack, and tin, blister
   and box versions such as Cosmos and Galaxy holos and metal cards). Set pages, the Sets page, Card Explorer and
   portfolio all follow the switch.
+- **Promos** switch on set pages (Mega Evolution sets for now): adds the Black Star promos that came out with the set
+  (Elite Trainer Box, blister and Build & Battle promos, e.g. Kyogre MEP 117 in Delta Reign) after its cards. Standard
+  master shows the regular promos; True master adds their Staff and Pokémon Center versions.
 
 **Tracking and value**
 - Portfolio page: total value (raw and graded shown separately), most valuable cards, set progress, value by era.
@@ -64,6 +67,7 @@ GitHub Pages: *Settings → Pages → Deploy from a branch*, then pick the branc
 | `build-data.mjs [--lang=xx] [setId …]` | Builds a catalogue from [TCGdex](https://tcgdex.dev) (`en`, `ja`, `zh-tw`, `th`, `id`) and then runs the steps below |
 | `fill-gaps.mjs` | Adds cards TCGdex is missing (e.g. Sun & Moon "a" prints, 30th Celebration Mew B/G/R) from [pokemontcg.io](https://pokemontcg.io) |
 | `add-stamps.mjs [--lang=ja]` | From TCGplayer's catalogue ([tcgcsv.com](https://tcgcsv.com)): stamped / exclusive / Prize Pack printings, plus missing reverse holos, 1st Editions and pattern photos; promo cards TCGdex hasn't added yet, and brand-new sets TCGdex doesn't have yet (e.g. McDonald's 2026); for Japanese, missing Mirror and pattern reverses |
+| `promo-sets.mjs [--from=dir]` | Which Black Star promos came out with which set, from Bulbapedia's promo lists (the product each promo came in) → `data/promo-sets.json`. Run by hand; keeps the previous list for any page it can't read |
 | `fill-images.mjs [--lang=xx]` | Fills missing pictures from pokemontcg.io / TCGplayer, or the Japanese print for other Asian languages (marked "JP image") |
 | `build_cameos.py` | Builds `data/cameos.json` (Pokémon in the artwork) from [RotomAmiti's Cameo Pokémon Card Database](https://docs.google.com/spreadsheets/d/18nIkOgqQrHZTz0TrH_gL1e1nL1RcHiCmPF5finAjToY) |
 | `fetch-graded.mjs` | Fetches graded market prices into `data/graded.json` (needs `PPT_API_KEY`) |
