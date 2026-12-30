@@ -153,7 +153,11 @@ async function fillEnglish(sets, cache, log) {
       mep: 'ME: Mega Evolution Promo', svp: 'SV: Scarlet & Violet Promo Cards', swshp: 'SWSH: Sword & Shield Promo Cards',
       smp: 'SM Promos', xyp: 'XY Promos', bwp: 'Black and White Promos', hgssp: 'HGSS Promos', dpp: 'Diamond and Pearl Promos',
       np: 'Nintendo Promos', basep: 'WoTC Promo', '30th-c': 'ME: 30th Celebration Classic Collection', mfb: 'My First Battle',
+      cel25cc: 'Celebrations: Classic Collection', exu: 'Unseen Forces', '2021swsh': "McDonald's 25th Anniversary Promos",
     };
+    // "McDonald's Collection 2023" -> "McDonald's Promos 2023"; "HS trainer Kit" -> "HGSS Trainer Kit: …"
+    const mcd = (n) => n.replace(/^McDonald's Collection (\d{4})$/i, "McDonald's Promos $1");
+    const KIT_ERA = { hs: 'hgss', ex: 'ex' };
     for (const s of missing()) {
       const n = s.set.name;
       // trainer kits: TCGplayer has one group per pair, e.g. "XY Trainer Kit: Sylveon & Noivern"
@@ -161,8 +165,9 @@ async function fillEnglish(sets, cache, log) {
       const g =
         gByName.get(norm(EN_ALIASES[s.set.id] || '')) ||
         gByName.get(norm(n)) ||
+        gByName.get(norm(mcd(n))) ||
         gByName.get(norm(n.replace(/Black Star Promos/i, 'Promo Cards'))) ||
-        (kit && groups.find((x) => /trainer kit/i.test(x.name) && norm(x.name).includes(norm(kit[1])) && norm(x.name).startsWith(norm(n.split(' ')[0]))));
+        (kit && groups.find((x) => /trainer kit/i.test(x.name) && norm(x.name).includes(norm(kit[1])) && norm(x.name).startsWith(KIT_ERA[norm(n.split(' ')[0])] || norm(n.split(' ')[0]))));
       if (!g) continue;
       let products;
       try {
@@ -170,7 +175,7 @@ async function fillEnglish(sets, cache, log) {
       } catch {
         continue;
       }
-      const byNameOnly = s.set.id === '30th-c'; // reprints keep their original numbers there
+      const byNameOnly = s.set.id === '30th-c' || s.set.id === 'cel25cc'; // reprints keep their original numbers there
       for (const c of s.set.cards) {
         if (hasImage(c)) continue;
         const p = byNameOnly

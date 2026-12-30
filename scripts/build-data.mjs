@@ -47,6 +47,13 @@ const SKIP_SERIES = new Set(['tcgp']);
 const EUR_TO_USD = 1.1;
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const safeDecode = (x) => {
+  try {
+    return decodeURIComponent(x);
+  } catch {
+    return x;
+  }
+};
 
 async function get(url, tries = 7) {
   let last;
@@ -214,7 +221,8 @@ async function buildSet(brief, seriesOrder) {
   const briefs = set.cards || [];
   const cards = await pool(briefs, CONCURRENCY, async (b) => {
     const c = (await get(`${API}/cards/${encodeURIComponent(b.id)}`)) || b;
-    const o = { id: PREFIX + (c.id || b.id), n: c.localId ?? b.localId, name: c.name ?? b.name };
+    // ids stay as the card database has them (keys of saved cards); the printed number is decoded ("%3F" -> "?")
+    const o = { id: PREFIX + (c.id || b.id), n: safeDecode(c.localId ?? b.localId), name: c.name ?? b.name };
     if (PREFIX && Array.isArray(c.dexId) && c.dexId.length) {
       const en = c.dexId.map((d) => SPECIES[d]).filter(Boolean);
       if (en.length) o.en = en.join(' & ');
@@ -317,7 +325,11 @@ const rawSetId = (id) => (PREFIX && id.startsWith(PREFIX) ? id.slice(PREFIX.leng
  * Celebration Classic Collection becomes 30th Celebration CC001–CC030 (card id "30th-CC001").
  * The site migrates owned keys the same way. Safe to re-run.
  */
-const MERGE_SETS = [{ from: '30th-c', into: '30th', prefix: 'CC' }];
+// keep in step with MERGED in js/app.js. pad: numbers are zero-padded to 3 digits (CC001); Unown keep their letters (A, !, ?)
+const MERGE_SETS = [
+  { from: '30th-c', into: '30th', prefix: 'CC', pad: true },
+  { from: 'exu', into: 'ex10', prefix: '', pad: false }, // Unown A–Z, !, ? are part of Unseen Forces on every checklist
+];
 async function mergeSubsets(index) {
   for (const m of MERGE_SETS) {
     const from = `${PREFIX}${m.from}`, into = `${PREFIX}${m.into}`;
@@ -327,11 +339,13 @@ async function mergeSubsets(index) {
     const sub = JSON.parse(await readFile(fromFile, 'utf8'));
     const main = JSON.parse(await readFile(intoFile, 'utf8'));
     const moved = sub.cards.map((c) => {
-      const n = `${m.prefix}${String(c.n).padStart(3, '0')}`;
+      const raw = c.id.slice(c.id.lastIndexOf('-') + 1); // as in the card's id ("%3F" for "?")
+      const num = (x) => `${m.prefix}${m.pad ? String(x).padStart(3, '0') : x}`;
       const { idx, ...rest } = c;
-      return { ...rest, id: `${into}-${n}`, n, sub: sub.name };
+      return { ...rest, id: `${into}-${num(raw)}`, n: num(safeDecode(c.n)), sub: sub.name };
     });
-    main.cards = main.cards.filter((c) => !String(c.n).startsWith(m.prefix)).concat(moved);
+    // replace the cards an earlier merge added
+    main.cards = main.cards.filter((c) => c.sub !== sub.name && !(m.prefix && String(c.n).startsWith(m.prefix))).concat(moved);
     await writeFile(intoFile, JSON.stringify(main));
     await unlink(fromFile);
     index.sets = index.sets.filter((s) => s.id !== from);
@@ -380,6 +394,21 @@ async function finalizeIndex() {
       if (!v) continue;
       delete v.x;
       if (stamped(v)) v.std = 2; // 2 = set here, recomputed every build
+    }
+    // every jumbo is its own card – the Jumbo Cards set shows all of them in the Standard view too
+    if (set.id === `${PREFIX}jumbo`) for (const v of vs) if (!v.dup) (delete v.x, stamped(v) && !v.std && (v.std = 2));
+    // one spelling per card name in a set ("Jolteon EX" / "Jolteon-EX", "Rocket's" / "Rocket’s" come from different sources)
+    const spellKey = (n) => n.toLowerCase().replace(/’/g, "'").replace(/[\s-]+/g, '');
+    const spellings = new Map();
+    for (const c of set.cards) {
+      const k = spellKey(c.name);
+      if (!spellings.has(k)) spellings.set(k, new Map());
+      const m = spellings.get(k);
+      m.set(c.name, (m.get(c.name) || 0) + (c.src ? 1 : 10)); // the card database's own spelling wins
+    }
+    for (const c of set.cards) {
+      const m = spellings.get(spellKey(c.name));
+      if (m.size > 1) c.name = [...m].sort((a, b) => b[1] - a[1])[0][0];
     }
     // gold Hyper Rares are sometimes listed twice (plain holo + gold holo) – the plain one is the duplicate
     for (const c of set.cards) {

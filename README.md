@@ -38,7 +38,8 @@ own and they light up in full colour; everything else stays dimmed.
 - **My bulk:** your spare copies, set by set. It lists only the cards you own, each with a +/− counter for extra copies and a running bulk value.
 - **My binders:** build your own binders from any cards, for example everything with Jigglypuff in it. Tap **Arrange** to pick
   cards up and drag them into any order (hold a card at the page edge to turn the page).
-- Search finds Pokémon that appear in a card's artwork. Searching "Snivy" finds Fates Collide Jigglypuff 65/124.
+- Search finds Pokémon that appear in a card's artwork (searching "Snivy" finds Fates Collide Jigglypuff 65/124), card numbers
+  such as "28/83", and ignores hyphens and accents ("Jolteon-EX" = "Jolteon EX", "Nidoran F" = Nidoran♀).
 - Multi-select to add or remove many cards at once.
 
 **Your data:** the collection and binders are saved in your browser. In **Settings** you can export or import a backup,

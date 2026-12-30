@@ -86,13 +86,16 @@ function clearCollection() {
 // Jumbo printings now live in their own "Jumbo Cards" set: "sv01-001|holo@jumbo" -> "jumbo-sv01_001|holo@jumbo".
 // Runs on load and after every sync, and leaves a tombstone so other devices drop the old key too.
 // Sub-sets merged into their main set ("30th-c-001|holo" -> "30th-CC001|holo"); keep in step with MERGE_SETS in build-data.mjs
-const MERGED = [{ from: '30th-c', into: '30th', prefix: 'CC' }];
+const MERGED = [
+  { from: '30th-c', into: '30th', prefix: 'CC', pad: true },
+  { from: 'exu', into: 'ex10', prefix: '', pad: false }, // Unown Collection -> Unseen Forces ("exu-A" -> "ex10-A")
+];
 function mergedKey(key) {
   const [cardId, vk] = key.split('|');
   for (const m of MERGED) {
     if (!cardId.startsWith(m.from + '-')) continue;
     const n = cardId.slice(m.from.length + 1);
-    return `${m.into}-${m.prefix}${n.padStart(3, '0')}|${vk}`;
+    return `${m.into}-${m.prefix}${m.pad ? n.padStart(3, '0') : n}|${vk}`;
   }
   return null;
 }
@@ -2031,7 +2034,10 @@ async function getCameos() {
 }
 const cameosOf = (card) => (CAMEOS && CAMEOS[card.id]) || [];
 /** search form of a text: "Jolteon-EX", "Jolteon EX" and "jolteon ex" all read the same; é = e */
-const searchForm = (t) => String(t).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[-_.'’\s]+/g, ' ').trim();
+const searchForm = (t) =>
+  String(t).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/♀/g, ' f ').replace(/♂/g, ' m ') // "Nidoran F" finds Nidoran♀
+    .replace(/[-_.'’\s]+/g, ' ').trim();
 const stripZeros = (n) => String(n).toLowerCase().replace(/^([a-z]*)0+(?=\d)/, '$1');
 /** does the card match the search? 'name' | 'cameo' | null (cameo hits return the matching names).
  *  "28/83" finds card 28 of an 83-card set. */
