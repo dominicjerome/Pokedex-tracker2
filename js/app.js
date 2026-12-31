@@ -90,8 +90,11 @@ const MERGED = [
   { from: '30th-c', into: '30th', prefix: 'CC', pad: true },
   { from: 'exu', into: 'ex10', prefix: '', pad: false }, // Unown Collection -> Unseen Forces ("exu-A" -> "ex10-A")
 ];
+// cards of sets that only re-listed cards from other sets; keep in step with DUP_SETS in build-data.mjs
+const ALIASES = { 'xya-24a': 'xy4-24a', 'xya-28a': 'g1-28a', 'xya-54a': 'xy10-54a', 'xya-55a': 'xy3-55a', 'xya-92a': 'xy6-92a', 'xya-107a': 'xy9-107a' };
 function mergedKey(key) {
   const [cardId, vk] = key.split('|');
+  if (ALIASES[cardId]) return `${ALIASES[cardId]}|${vk}`;
   for (const m of MERGED) {
     if (!cardId.startsWith(m.from + '-')) continue;
     const n = cardId.slice(m.from.length + 1);

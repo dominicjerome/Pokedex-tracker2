@@ -418,6 +418,7 @@ export async function addStamps({ log = console.log } = {}) {
     }
 
   let found = {}; // card id -> [variant]
+  const selfListed = {}; // card id -> TCGplayer listings of the card itself ("a" cards in Alternate Art Promos)
   let ops = {}; // card id -> [completion op]
   let promos = {}; // promo set id -> [card]
   let newSets = []; // [{ meta, set }] built from TCGplayer
@@ -461,6 +462,15 @@ export async function addStamps({ log = console.log } = {}) {
         if (cands.length !== 1 && prize) UNMATCHED.push(`${p.name} [${number}]`);
         if (cands.length !== 1) continue;
         const { c } = cands[0];
+        // "Jolteon EX - 28a/83" when the set already has card 28a: the listing is that card, not another version of it
+        if (label === 'Alternate Art' && /\d[a-z]$/i.test(c.n) && tags.every((t) => TYPE_TAGS.some(([re]) => re.test(t)))) {
+          const tagType = tags.map((t) => TYPE_TAGS.find(([re]) => re.test(t))[1]).find(Boolean);
+          for (const sp of priceBy.get(p.productId) || []) {
+            const u = sp.marketPrice ?? sp.midPrice ?? sp.lowPrice;
+            (selfListed[c.id] ||= []).push({ t: tagType || SUBTYPE[sp.subTypeName] || 'holo', u: u > 0 ? Math.round(u * 100) / 100 : null, im: p.imageUrl });
+          }
+          continue;
+        }
         // describe the printing
         let foil = null, type = null;
         const stamps = [];
@@ -492,6 +502,21 @@ export async function addStamps({ log = console.log } = {}) {
         }
       }
       await sleep(150);
+    }
+    // one listing: it is the card – give the card's own printing its price and type (the full-art 28a is a holo).
+    // several (Trainers' Mail 92a holo + non-holo): the card's printing takes the matching one, the others are added.
+    for (const [id, list] of Object.entries(selfListed)) {
+      const c = sets.flatMap((x) => x.set.cards).find((x) => x.id === id);
+      const own = c?.v.find((x) => !x.src && !(x.s || []).length && !x.z && x.t !== 'reverse');
+      if (!own) continue;
+      const types = [...new Set(list.map((x) => x.t))];
+      for (const t of types) {
+        const l = list.find((x) => x.t === t);
+        const mine = types.length === 1 || t === own.t;
+        const v = mine ? { k: own.k, t: own.t, s: [], src: 'tcgp', setT: t } : { k: t, t, s: [], src: 'tcgp', im: l.im };
+        if (l.u != null) v.u = l.u;
+        (found[id] ||= []).push(v);
+      }
     }
     ops = await completionOps(groups, sets);
     promos = await promoGaps(groups, sets, found);
@@ -556,6 +581,7 @@ export async function addStamps({ log = console.log } = {}) {
         // TCGdex already has this printing: keep it, but use TCGplayer's photo of the stamped card and its own price
         const same = c.v.find((x) => x.k === v.k || (x.t === v.t && (x.f || null) === (v.f || null) && (x.s || []).join() === v.s.join()));
         if (same) {
+          if (v.setT) same.t = v.setT;
           if (v.im) same.im = v.im;
           if (v.u != null) {
             same.u = v.u;

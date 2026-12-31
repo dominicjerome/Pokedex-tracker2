@@ -353,6 +353,45 @@ async function mergeSubsets(index) {
   }
 }
 
+// sets that only re-list cards from other sets: card number -> the same card's id in its own set.
+// keep in step with ALIASES in js/app.js
+const DUP_SETS = {
+  // "Yellow A Alternate": the yellow-"A" reprints, each already in its own set as "28a" etc.
+  xya: { '24a': 'xy4-24a', '28a': 'g1-28a', '54a': 'xy10-54a', '55a': 'xy3-55a', '92a': 'xy6-92a', '107a': 'xy9-107a' },
+};
+async function dropDupSets(index) {
+  for (const [id, map] of Object.entries(DUP_SETS)) {
+    const file = path.join(OUT, 'sets', `${id}.json`);
+    if (!existsSync(file)) continue;
+    const set = JSON.parse(await readFile(file, 'utf8'));
+    // only once every card is accounted for in its own set
+    const homes = new Map();
+    let ok = true;
+    for (const c of set.cards) {
+      const to = map[c.n];
+      const homeFile = to && path.join(OUT, 'sets', `${to.slice(0, to.lastIndexOf('-'))}.json`);
+      if (!to || !existsSync(homeFile)) { ok = false; break; }
+      if (!homes.has(homeFile)) homes.set(homeFile, JSON.parse(await readFile(homeFile, 'utf8')));
+      if (!homes.get(homeFile).cards.some((x) => x.id === to)) { ok = false; break; }
+    }
+    if (!ok) { console.log(`${set.name}: not every card is in its own set yet – kept`); continue; }
+    await unlink(file);
+    index.sets = index.sets.filter((s) => s.id !== `${PREFIX}${id}`);
+    console.log(`Dropped ${set.name} (its ${set.cards.length} cards are in their own sets)`);
+  }
+}
+
+// the card database shows the "a" reprint's picture for these cards; use TCGplayer's photo of the card itself
+const WRONG_IMAGES = new Set(['g1-28', 'g1-73', 'xy4-65', 'xy6-92', 'xy10-43']);
+const fixImages = (set) => {
+  for (const c of set.cards)
+    if (WRONG_IMAGES.has(c.id) && c.tp) {
+      delete c.img;
+      c.ims = `https://tcgplayer-cdn.tcgplayer.com/product/${c.tp}_200w.jpg`;
+      c.iml = `https://tcgplayer-cdn.tcgplayer.com/product/${c.tp}_in_1000x1000.jpg`;
+    }
+};
+
 // set names the card database has wrong (two different sets under one name)
 const NAME_FIXES = { 'ja/SV4a': 'シャイニートレジャーex' };
 
@@ -362,6 +401,7 @@ async function finalizeIndex() {
   const index = JSON.parse(await readFile(indexPath, 'utf8'));
   for (const meta of index.sets) if (NAME_FIXES[meta.id]) meta.name = NAME_FIXES[meta.id];
   await mergeSubsets(index);
+  await dropDupSets(index);
   await extractJumbos(index);
   const stamped = (v) => (v.s || []).some((x) => x !== '1st-edition') && !(v.t === 'reverse' && v.s.length === 1 && v.s[0] === 'set-logo');
   // tin / blister / box versions (Cosmos, Galaxy, Cracked Ice… holos and metal cards) – part of the
@@ -381,6 +421,7 @@ async function finalizeIndex() {
     const file = path.join(OUT, 'sets', `${PREFIX ? meta.id.slice(PREFIX.length) : meta.id}.json`);
     if (!existsSync(file)) continue;
     const set = JSON.parse(await readFile(file, 'utf8'));
+    if (!PREFIX) fixImages(set);
     const vs = set.cards.flatMap((c) => c.v);
     for (const v of vs) {
       if (extra(v, set.releaseDate)) v.x = 1;
